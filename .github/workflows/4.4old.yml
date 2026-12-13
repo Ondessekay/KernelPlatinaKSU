@@ -101,7 +101,7 @@ jobs:
             sed -i '1i #include <linux/err.h>' include/linux/bpf.h
           fi
 
-          # Fix 2: Patch langsung via symlink drivers/kernelsu/
+          # Fix 2: Patch dispatch.c & ganti total symbol_resolver.c agar bersih dari __nocfi
           python3 - << 'EOF'
           import os
 
@@ -116,29 +116,27 @@ jobs:
 
           sym_path = "drivers/kernelsu/infra/symbol_resolver.c"
           if os.path.exists(sym_path):
-              with open(sym_path, "r") as f:
-                  content = f.read()
-              marker = "ksu_lookup_kernel_symbols("
-              idx = content.find(marker)
-              if idx != -1:
-                  start_func = content.rfind("\n", 0, idx)
-                  brace_start = content.find("{", idx)
-                  if start_func != -1 and brace_start != -1:
-                      depth = 0
-                      end_func = -1
-                      for i in range(brace_start, len(content)):
-                          if content[i] == "{":
-                              depth += 1
-                          elif content[i] == "}":
-                              depth -= 1
-                              if depth == 0:
-                                  end_func = i + 1
-                                  break
-                      if end_func != -1:
-                          safe_func = "\nint ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, u32 count)\n{\n    u32 i;\n    int found = 0;\n    for (i = 0; i < count; i++) {\n        addrs[i] = kallsyms_lookup_name(names[i]);\n        if (addrs[i])\n            found++;\n    }\n    return found;\n}\n"
-                          content = content[:start_func] + safe_func + content[end_func:]
-                          with open(sym_path, "w") as f:
-                              f.write(content)
+              clean_sym_resolver = """#include <linux/kallsyms.h>
+          #include <linux/types.h>
+
+          int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, u32 count)
+          {
+              u32 i;
+              int found = 0;
+
+              if (!names || !addrs)
+                  return 0;
+
+              for (i = 0; i < count; i++) {
+                  addrs[i] = names[i] ? kallsyms_lookup_name(names[i]) : 0;
+                  if (addrs[i])
+                      found++;
+              }
+              return found;
+          }
+          """
+              with open(sym_path, "w") as f:
+                  f.write(clean_sym_resolver)
           EOF
 
           # Set Localversion Name
