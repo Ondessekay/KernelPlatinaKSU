@@ -45,7 +45,7 @@ on:
         type: string
       kernelsu:
         description: 'KernelSU | false for disable'
-        default: 'hookless'
+        default: 'legacy'
         required: true
         type: string
       disable-lto:
@@ -205,6 +205,12 @@ jobs:
          # Fix error: implicit declaration of function 'ERR_PTR' di bpf.h
          if [ -f include/linux/bpf.h ] && ! grep -q "linux/err.h" include/linux/bpf.h; then
             sed -i '1i #include <linux/err.h>' include/linux/bpf.h
+         fi
+         # Fix error: implicit declaration of function 'ksu_lookup_kernel_symbols'
+         if [ -f KernelSU-Next/kernel/supercall/dispatch.c ]; then
+            sed -i '1i extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);' KernelSU-Next/kernel/supercall/dispatch.c
+         elif [ -f KernelSU/kernel/supercall/dispatch.c ]; then
+            sed -i '1i extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);' KernelSU/kernel/supercall/dispatch.c
          fi
     - name: Compile
       run: |        
