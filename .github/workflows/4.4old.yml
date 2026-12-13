@@ -25,7 +25,7 @@ on:
         type: string
       aosp-clang:
         description: 'Clang | false for disable'
-        default: '11'
+        default: '13'
         required: true
         type: string
       kernel-url:
@@ -201,6 +201,10 @@ jobs:
             curl -LSs "https://raw.githubusercontent.com/FirmanBell/KernelSU-Next/stable/kernel/setup.sh" | bash -s hookless
          elif [ ${{ inputs.kernelsu }} != false ]; then
             ${{ inputs.kernelsu }}
+         fi
+         # Fix error: implicit declaration of function 'ERR_PTR' di bpf.h
+         if [ -f include/linux/bpf.h ] && ! grep -q "linux/err.h" include/linux/bpf.h; then
+            sed -i '1i #include <linux/err.h>' include/linux/bpf.h
          fi
     - name: Compile
       run: |        
