@@ -101,10 +101,11 @@ jobs:
             sed -i '1i #include <linux/err.h>' include/linux/bpf.h
           fi
 
-          # Fix 2: Patch dispatch.c, symbol_resolver.c, dan aktifkan mode MANUAL HOOK
+          # Fix 2: Patch lengkap kompatibilitas KernelSU-Next v3.4.2 di kernel 4.4
           python3 - << 'EOF'
           import os
 
+          # 1. Deklarasi ksu_lookup_kernel_symbols di dispatch.c
           dispatch_path = "drivers/kernelsu/supercall/dispatch.c"
           if os.path.exists(dispatch_path):
               with open(dispatch_path, "r") as f:
@@ -114,6 +115,7 @@ jobs:
                   with open(dispatch_path, "w") as f:
                       f.write(decl + content)
 
+          # 2. Ganti symbol_resolver.c dengan implementasi berbasis kallsyms_lookup_name
           sym_path = "drivers/kernelsu/infra/symbol_resolver.c"
           if os.path.exists(sym_path):
               clean_sym_resolver = """#include <linux/kallsyms.h>
@@ -138,7 +140,7 @@ jobs:
               with open(sym_path, "w") as f:
                   f.write(clean_sym_resolver)
 
-          # Matikan SYSCALL_TABLE_HOOK di Kconfig karena Platina 10-ksu memakai manual hook
+          # 3. Matikan SYSCALL_TABLE_HOOK di Kconfig
           kconfig_path = "drivers/kernelsu/Kconfig"
           if os.path.exists(kconfig_path):
               with open(kconfig_path, "r") as f:
@@ -148,19 +150,57 @@ jobs:
               with open(kconfig_path, "w") as f:
                   f.write(kc)
 
-          makefile_path = "drivers/kernelsu/Makefile"
-          if os.path.exists(makefile_path):
-              with open(makefile_path, "r") as f:
-                  mf = f.read()
-              mf = mf.replace("obj-$(CONFIG_KSU_SYSCALL_TABLE_HOOK) += hook/syscall_table_hook.o", "# disabled syscall_table_hook.o")
-              mf = mf.replace("ksu-objs += hook/syscall_table_hook.o", "# disabled syscall_table_hook.o")
-              with open(makefile_path, "w") as f:
-                  f.write(mf)
-
+          # 4. Sediakan fungsi kosong (stub) untuk ksu_syscall_table_hook_init & exit
           st_hook_path = "drivers/kernelsu/hook/syscall_table_hook.c"
           if os.path.exists(st_hook_path):
+              stub_st = """void ksu_syscall_table_hook_init(void) {}
+          void ksu_syscall_table_hook_exit(void) {}
+          """
               with open(st_hook_path, "w") as f:
-                  f.write("/* Disabled on 4.4 manual-hook kernel */\n")
+                  f.write(stub_st)
+
+          # 5. Backport path_umount ke fs/namespace.c untuk kernel 4.4
+          ns_path = "fs/namespace.c"
+          if os.path.exists(ns_path):
+              with open(ns_path, "r") as f:
+                  ns_content = f.read()
+              if "int path_umount(" not in ns_content:
+                  path_umount_code = """
+          static int can_umount(const struct path *path, int flags)
+          {
+          	struct mount *mnt = real_mount(path->mnt);
+
+          	if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
+          		return -EINVAL;
+          	if (!may_mount())
+          		return -EPERM;
+          	if (path->dentry != path->mnt->mnt_root)
+          		return -EINVAL;
+          	if (!check_mnt(mnt))
+          		return -EINVAL;
+          	if (mnt->mnt.mnt_flags & MNT_LOCKED)
+          		return -EINVAL;
+          	if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
+          		return -EPERM;
+          	return 0;
+          }
+
+          int path_umount(struct path *path, int flags)
+          {
+          	struct mount *mnt = real_mount(path->mnt);
+          	int ret;
+
+          	ret = can_umount(path, flags);
+          	if (!ret)
+          		ret = do_umount(mnt, flags);
+
+          	dput(path->dentry);
+          	mntput_no_expire(mnt);
+          	return ret;
+          }
+          """
+                  with open(ns_path, "w") as f:
+                      f.write(ns_content + "\n" + path_umount_code)
           EOF
 
           # Konfigurasi defconfig: aktifkan KSU_MANUAL_HOOK, matikan SYSCALL_TABLE_HOOK & LTO
