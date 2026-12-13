@@ -101,7 +101,7 @@ jobs:
             sed -i '1i #include <linux/err.h>' include/linux/bpf.h
           fi
 
-          # Fix 2: Patch dispatch.c & ganti total symbol_resolver.c agar bersih dari __nocfi
+          # Fix 2: Patch dispatch.c, symbol_resolver.c, dan aktifkan mode MANUAL HOOK
           python3 - << 'EOF'
           import os
 
@@ -137,17 +137,45 @@ jobs:
           """
               with open(sym_path, "w") as f:
                   f.write(clean_sym_resolver)
+
+          # Matikan SYSCALL_TABLE_HOOK di Kconfig karena Platina 10-ksu memakai manual hook
+          kconfig_path = "drivers/kernelsu/Kconfig"
+          if os.path.exists(kconfig_path):
+              with open(kconfig_path, "r") as f:
+                  kc = f.read()
+              kc = kc.replace("default y if !KSU_MANUAL_HOOK", "default n")
+              kc = kc.replace("default y", "default n")
+              with open(kconfig_path, "w") as f:
+                  f.write(kc)
+
+          makefile_path = "drivers/kernelsu/Makefile"
+          if os.path.exists(makefile_path):
+              with open(makefile_path, "r") as f:
+                  mf = f.read()
+              mf = mf.replace("obj-$(CONFIG_KSU_SYSCALL_TABLE_HOOK) += hook/syscall_table_hook.o", "# disabled syscall_table_hook.o")
+              mf = mf.replace("ksu-objs += hook/syscall_table_hook.o", "# disabled syscall_table_hook.o")
+              with open(makefile_path, "w") as f:
+                  f.write(mf)
+
+          st_hook_path = "drivers/kernelsu/hook/syscall_table_hook.c"
+          if os.path.exists(st_hook_path):
+              with open(st_hook_path, "w") as f:
+                  f.write("/* Disabled on 4.4 manual-hook kernel */\n")
           EOF
 
-          # Set Localversion Name
+          # Konfigurasi defconfig: aktifkan KSU_MANUAL_HOOK, matikan SYSCALL_TABLE_HOOK & LTO
           DEFCONFIG_PATH="arch/arm64/configs/${{ inputs.kernel-config }}"
+          echo "CONFIG_KSU=y" >> "$DEFCONFIG_PATH"
+          echo "CONFIG_KSU_MANUAL_HOOK=y" >> "$DEFCONFIG_PATH"
+          echo "# CONFIG_KSU_SYSCALL_TABLE_HOOK is not set" >> "$DEFCONFIG_PATH"
+          echo "# CONFIG_KSU_KPROBES_HOOK is not set" >> "$DEFCONFIG_PATH"
+
           if grep -q "CONFIG_LOCALVERSION=" "$DEFCONFIG_PATH"; then
             sed -i 's|CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION="-${{ inputs.name }}"|g' "$DEFCONFIG_PATH"
           else
             echo 'CONFIG_LOCALVERSION="-${{ inputs.name }}"' >> "$DEFCONFIG_PATH"
           fi
 
-          # Disable LTO if requested
           if [ "${{ inputs.disable-lto }}" == "true" ]; then
             sed -i 's/CONFIG_LTO_CLANG=y/# CONFIG_LTO_CLANG is not set/g' "$DEFCONFIG_PATH"
             sed -i 's/CONFIG_THINLTO=y/# CONFIG_THINLTO is not set/g' "$DEFCONFIG_PATH"
@@ -200,4 +228,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.ZIP_NAME }}
-          path: ${{ env.ZIP_NAME }}
+          path: ${ env.ZIP_NAME }
