@@ -101,12 +101,45 @@ jobs:
             sed -i '1i #include <linux/err.h>' include/linux/bpf.h
           fi
 
-          # Fix 2: implicit declaration of function 'ksu_lookup_kernel_symbols' di dispatch.c
-          if [ -f KernelSU-Next/kernel/supercall/dispatch.c ] && ! grep -q "ksu_lookup_kernel_symbols(" KernelSU-Next/kernel/supercall/dispatch.c; then
-            sed -i '1i extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);' KernelSU-Next/kernel/supercall/dispatch.c
-          elif [ -f KernelSU/kernel/supercall/dispatch.c ] && ! grep -q "ksu_lookup_kernel_symbols(" KernelSU/kernel/supercall/dispatch.c; then
-            sed -i '1i extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);' KernelSU/kernel/supercall/dispatch.c
-          fi
+          # Fix 2: Patch langsung via symlink drivers/kernelsu/
+          python3 - << 'EOF'
+          import os
+
+          dispatch_path = "drivers/kernelsu/supercall/dispatch.c"
+          if os.path.exists(dispatch_path):
+              with open(dispatch_path, "r") as f:
+                  content = f.read()
+              decl = "extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, unsigned int count);\n"
+              if "extern int ksu_lookup_kernel_symbols" not in content:
+                  with open(dispatch_path, "w") as f:
+                      f.write(decl + content)
+
+          sym_path = "drivers/kernelsu/infra/symbol_resolver.c"
+          if os.path.exists(sym_path):
+              with open(sym_path, "r") as f:
+                  content = f.read()
+              marker = "ksu_lookup_kernel_symbols("
+              idx = content.find(marker)
+              if idx != -1:
+                  start_func = content.rfind("\n", 0, idx)
+                  brace_start = content.find("{", idx)
+                  if start_func != -1 and brace_start != -1:
+                      depth = 0
+                      end_func = -1
+                      for i in range(brace_start, len(content)):
+                          if content[i] == "{":
+                              depth += 1
+                          elif content[i] == "}":
+                              depth -= 1
+                              if depth == 0:
+                                  end_func = i + 1
+                                  break
+                      if end_func != -1:
+                          safe_func = "\nint ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, u32 count)\n{\n    u32 i;\n    int found = 0;\n    for (i = 0; i < count; i++) {\n        addrs[i] = kallsyms_lookup_name(names[i]);\n        if (addrs[i])\n            found++;\n    }\n    return found;\n}\n"
+                          content = content[:start_func] + safe_func + content[end_func:]
+                          with open(sym_path, "w") as f:
+                              f.write(content)
+          EOF
 
           # Set Localversion Name
           DEFCONFIG_PATH="arch/arm64/configs/${{ inputs.kernel-config }}"
