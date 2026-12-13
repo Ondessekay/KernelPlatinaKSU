@@ -13,6 +13,11 @@ on:
         default: '4.4.237-Alpaca-CamelidaeV1'
         required: true
         type: string
+      localversion:
+        description: 'Kernel Localversion (Nama Kernel di Tentang Ponsel)'
+        default: '-Denji-'
+        required: true
+        type: string
       compiler:
         description: 'Compiler | gcc|clang|llvm'
         default: 'clang'
@@ -60,6 +65,7 @@ jobs:
     - name: Checkin
       run: |
          echo "name: ${{ inputs.name }}"
+         echo "localversion: ${{ inputs.localversion }}"
          echo "compiler: ${{ inputs.compiler }}"
          echo "aosp-clang: ${{ inputs.aosp-clang }}"
          if [ ${{ inputs.kernel-url }} != false ]; then
@@ -149,6 +155,19 @@ jobs:
             fi
             ls
          fi
+    - name: Rename Kernel
+      run: |
+         if [ ${{ inputs.kernel-url }} != false ]; then
+            cd kernel-dir
+         fi
+         DEFCONFIG="arch/arm64/configs/${{ inputs.kernel-config }}"
+         if grep -q "CONFIG_LOCALVERSION=" "$DEFCONFIG"; then
+            sed -i 's/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="${{ inputs.localversion }}"/' "$DEFCONFIG"
+         else
+            echo 'CONFIG_LOCALVERSION="${{ inputs.localversion }}"' >> "$DEFCONFIG"
+         fi
+         sed -i 's/CONFIG_LOCALVERSION_AUTO=y/CONFIG_LOCALVERSION_AUTO=n/' "$DEFCONFIG"
+         rm -f localversion*
     - name: LTO
       run: |
          if [ ${{ inputs.kernel-url }} != false ]; then
@@ -216,6 +235,9 @@ jobs:
       run: |
           git clone ${{ inputs.AK3 }} AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/.github AnyKernel3/LICENSE AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
+          if [ -f AnyKernel3/anykernel.sh ]; then
+            sed -i 's/kernel\.string=.*/kernel.string=Denji-/' AnyKernel3/anykernel.sh
+          fi
           if [[ -f out/arch/arm64/boot/Image.gz-dtb ]]; then
             cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/Image.gz-dtb
           elif [[ -f out/arch/arm64/boot/Image-dtb ]]; then
