@@ -1,50 +1,40 @@
-# Annoy Project
-name: 4.4
+name: Build Kernel Platina 4.4 (Clang 20 + GNU ld)
+
 on:
   workflow_dispatch:
     inputs:
-      ubuntu:
-        description: 'Run on'
-        default: 'ubuntu-latest'
-        required: true
-        type: string
       name:
-        description: 'Name'
-        default: '4.4.237-Alpaca-CamelidaeV1'
+        description: 'Kernel Name'
+        default: 'Denji-'
         required: true
         type: string
-      localversion:
-        description: 'Kernel Localversion (Nama Kernel di Tentang Ponsel)'
-        default: '-Denji-'
-        required: true
-        type: string
-      compiler:
-        description: 'Compiler | gcc|clang|llvm'
-        default: 'clang'
+      ubuntu:
+        description: 'Ubuntu Runner'
+        default: 'ubuntu-24.04'
         required: true
         type: string
       aosp-clang:
-        description: 'Clang | false for disable'
-        default: '13'
+        description: 'AOSP Clang Version (12, 13, 20)'
+        default: '20'
         required: true
         type: string
       kernel-url:
-        description: 'Kernel-url'
+        description: 'Kernel URL'
         default: 'https://github.com/FirmanBell/kernel_xiaomi_platina.git'
         required: true
         type: string
       kernel-branch:
-        description: 'Kernel-branch'
+        description: 'Kernel Branch'
         default: '10-ksu'
         required: true
         type: string
       kernel-config:
-        description: 'Kernel-config'
+        description: 'Kernel Defconfig'
         default: 'platina_defconfig'
         required: true
         type: string
       kernelsu:
-        description: 'KernelSU | false for disable'
+        description: 'KernelSU (legacy | ksu | false)'
         default: 'legacy'
         required: true
         type: string
@@ -54,220 +44,129 @@ on:
         required: true
         type: string
       AK3:
-        description: 'AnyKernel3'
+        description: 'AnyKernel3 URL'
         default: 'https://github.com/FirmanBell/AnyKernel3.git'
         required: true
         type: string
+
 jobs:
-  linext-24:
+  build-kernel:
     runs-on: ${{ inputs.ubuntu }}
     steps:
-    - name: Checkin
-      run: |
-         echo "name: ${{ inputs.name }}"
-         echo "localversion: ${{ inputs.localversion }}"
-         echo "compiler: ${{ inputs.compiler }}"
-         echo "aosp-clang: ${{ inputs.aosp-clang }}"
-         if [ ${{ inputs.kernel-url }} != false ]; then
-            echo "kernel-url: ${{ inputs.kernel-url }}"
-            echo "kernel-branch: ${{ inputs.kernel-branch }}"
-         fi
-         if [ ${{ inputs.kernel-url }} == false ]; then
-            echo "kernel-url: use current repo"
-            sudo timedatectl set-timezone Asia/Jakarta
-            if [ ${{ inputs.kernel-branch }} != main ]; then
-               echo "custom-sc: ${{ inputs.kernel-branch }}"
-            fi
-            if [ ${{ inputs.kernel-branch }} == main ]; then
-               echo "custom-sc: disable"
-            fi
-         fi
-         echo "kernel-config: ${{ inputs.kernel-config }}"
-         echo "kernelsu: ${{ inputs.kernelsu }}"
-         echo "disable-lto: ${{ inputs.disable-lto }}"
-         echo "Annoy Project"
-    - name: Checkout
-      uses: actions/checkout@v4
-    - name: Setup Packages
-      run: |
-         sudo timedatectl set-timezone Asia/Jakarta
-         sudo apt update -y
-         sudo apt-get install --no-install-recommends -y gcc-arm-linux-gnueabi gcc-aarch64-linux-gnu lld llvm g++-aarch64-linux-gnu
-         aria2c -q https://raw.githubusercontent.com/Homebrew/install/master/uninstall.sh && NONINTERACTIVE=1 bash ./uninstall.sh -f -q
-         if [ -f /bin/swapon ]; then
-             export SWAP_FILE=$(swapon --show=NAME | tail -n 1)
-             sudo swapoff $SWAP_FILE
-             sudo rm $SWAP_FILE
-             sudo fallocate -l 16G $SWAP_FILE
-             sudo chmod 600 $SWAP_FILE
-             sudo mkswap $SWAP_FILE
-             sudo swapon $SWAP_FILE
-             unset SWAP_FILE
-         fi
-    - name: Setup GCC
-      run: |
-         if [ ${{ inputs.aosp-clang }} == false ]; then
-            echo "aosp-clang disable"
-         else
-            mkdir -p -v $HOME/gcc-64
-            git clone -b lineage-19.1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git $HOME/gcc-64
-            mkdir -p -v $HOME/gcc-32
-            git clone -b lineage-19.1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git $HOME/gcc-32
-         fi
-    - name: Setup Clang
-      run: |
-         if [ ${{ inputs.aosp-clang }} == false ]; then
-            echo "aosp-clang disable"
-         else
-            if [ ${{ inputs.aosp-clang }} == "10" ]; then
-                aria2c -o aosp-clang.tar.gz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/llvm-r399163b/clang-r399163.tar.gz
-            elif [ ${{ inputs.aosp-clang }} == "11" ]; then
-                aria2c -o aosp-clang.tar.gz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/llvm-r416183/clang-r399163b.tar.gz
-            elif [ ${{ inputs.aosp-clang }} == "12" ]; then
-                aria2c -o aosp-clang.tar.gz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/llvm-r416183/clang-r416183.tar.gz
-            elif [ ${{ inputs.aosp-clang }} == "13" ]; then
-                aria2c -o aosp-clang.tar.gz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android13-release/clang-r450784d.tar.gz
-            elif [ ${{ inputs.aosp-clang }} == "17" ]; then
-                aria2c -o aosp-clang.tar.gz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android14-release/clang-r487747c.tar.gz
-            elif [ ${{ inputs.aosp-clang }} == "18" ]; then
-                aria2c -o aosp-clang.tar.gz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r522817.tar.gz
-            elif [ ${{ inputs.aosp-clang }} == "19" ]; then
-                aria2c -o aosp-clang.tar.gz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r530567.tar.gz
-            elif [ ${{ inputs.aosp-clang }} == "20" ]; then
-                aria2c -o aosp-clang.tar.gz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r547379.tar.gz          
-            elif [ ${{ inputs.aosp-clang }} == "21" ]; then
-                aria2c -o aosp-clang.tar.gz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/0998f421320ae02fddabec8a78b91bf7620159f6/clang-r563880.tar.gz         
-            elif [ ${{ inputs.aosp-clang }} != false ]; then
-                aria2c -o aosp-clang.tar.gz ${{ inputs.aosp-clang }}
-            fi
-            mkdir $HOME/clang -p -v
-            tar -C $HOME/clang -zxf aosp-clang.tar.gz
-         fi
-    - name: Setup Kernel
-      run: |
-         if [ ${{ inputs.kernel-url }} != false ]; then
-            git clone --depth=1 ${{ inputs.kernel-url }} -b ${{ inputs.kernel-branch }} kernel-dir
-         else
-            if [ ${{ inputs.kernel-branch }} != main ]; then
-               ${{ inputs.kernel-branch }}
-            else
-               echo "custom-sc: disable"
-            fi
-            ls
-         fi
-    - name: Rename Kernel
-      run: |
-         if [ ${{ inputs.kernel-url }} != false ]; then
-            cd kernel-dir
-         fi
-         DEFCONFIG="arch/arm64/configs/${{ inputs.kernel-config }}"
-         if grep -q "CONFIG_LOCALVERSION=" "$DEFCONFIG"; then
-            sed -i 's/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="${{ inputs.localversion }}"/' "$DEFCONFIG"
-         else
-            echo 'CONFIG_LOCALVERSION="${{ inputs.localversion }}"' >> "$DEFCONFIG"
-         fi
-         sed -i 's/CONFIG_LOCALVERSION_AUTO=y/CONFIG_LOCALVERSION_AUTO=n/' "$DEFCONFIG"
-         rm -f localversion*
-    - name: LTO
-      run: |
-         if [ ${{ inputs.kernel-url }} != false ]; then
-            cd kernel-dir
-         fi
-         if [ ${{ inputs.disable-lto }} = true ]; then
-             if grep -q "LTO" "arch/arm64/configs/${{ inputs.kernel-config }}"
-             then
-                  sed -i 's/CONFIG_LTO=y/CONFIG_LTO=n/' arch/arm64/configs/${{ inputs.kernel-config }} 
-                  sed -i 's/CONFIG_LTO_CLANG=y/CONFIG_LTO_CLANG=n/' arch/arm64/configs/${{ inputs.kernel-config }} 
-                  sed -i 's/CONFIG_THINLTO=y/CONFIG_THINLTO=n/' arch/arm64/configs/${{ inputs.kernel-config }} 
-                  echo "CONFIG_LTO_NONE=y" | tee -a arch/arm64/configs/${{ inputs.kernel-config }} >/dev/null
-             fi
-         fi
-    - name: Setup KernelSU
-      run: |
-         if [ ${{ inputs.kernel-url }} != false ]; then
-            cd kernel-dir
-         fi
-         if [ ${{ inputs.kernel-url }} == false ]; then
-            if [ ${{ inputs.kernel-branch }} != main ]; then
-               ${{ inputs.kernel-branch }}
-            fi
-         fi
-         rm -rf KernelSU
-         if [ ${{ inputs.kernelsu }} == ksu ]; then
+      - name: Checkin
+        run: |
+          echo "Name: ${{ inputs.name }}"
+          echo "Kernel: ${{ inputs.kernel-url }} (${{ inputs.kernel-branch }})"
+          echo "Clang: ${{ inputs.aosp-clang }} | KernelSU: ${{ inputs.kernelsu }}"
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev lzop python3 wget zip aria2 cpio device-tree-compiler
+
+      - name: Setup Toolchain (AOSP Clang + GNU GCC)
+        run: |
+          mkdir -p toolchain/clang toolchain/gcc64 toolchain/gcc32
+          if [ "${{ inputs.aosp-clang }}" == "20" ]; then
+            aria2c -x 16 -s 16 -o aosp-clang.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r547379.tar.gz"
+          elif [ "${{ inputs.aosp-clang }}" == "13" ]; then
+            aria2c -x 16 -s 16 -o aosp-clang.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/llvm-r450784d/clang-r450784d.tar.gz"
+          elif [ "${{ inputs.aosp-clang }}" == "12" ]; then
+            aria2c -x 16 -s 16 -o aosp-clang.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/llvm-r416183/clang-r416183.tar.gz"
+          fi
+          tar -xzf aosp-clang.tar.gz -C toolchain/clang
+          rm -f aosp-clang.tar.gz
+
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git -b lineage-19.1 toolchain/gcc64
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git -b lineage-19.1 toolchain/gcc32
+
+      - name: Clone Kernel Source
+        run: |
+          git clone --depth=1 "${{ inputs.kernel-url }}" -b "${{ inputs.kernel-branch }}" kernel-dir
+
+      - name: Setup KernelSU & Compatibility Patches
+        run: |
+          cd kernel-dir
+          rm -rf KernelSU KernelSU-Next drivers/kernelsu
+          if [ "${{ inputs.kernelsu }}" == "ksu" ]; then
             curl -LSs "https://raw.githubusercontent.com/FirmanBell/KernelSU/main/kernel/setup.sh" | bash -s main
-         elif [ ${{ inputs.kernelsu }} == legacy ]; then
-            curl -LSs https://raw.githubusercontent.com/ThRE-Team/KernelSU-Next/main/kernel/setup.sh | bash -s v3.4.2
-         elif [ ${{ inputs.kernelsu }} == hookless ]; then   
-            curl -LSs "https://raw.githubusercontent.com/FirmanBell/KernelSU-Next/stable/kernel/setup.sh" | bash -s hookless
-         elif [ ${{ inputs.kernelsu }} != false ]; then
+          elif [ "${{ inputs.kernelsu }}" == "legacy" ]; then
+            curl -LSs "https://raw.githubusercontent.com/ThRE-Team/KernelSU-Next/main/kernel/setup.sh" | bash -s v3.4.2
+          elif [ "${{ inputs.kernelsu }}" != "false" ]; then
             ${{ inputs.kernelsu }}
-         fi
-         # Fix error: implicit declaration of function 'ERR_PTR' di bpf.h
-         if [ -f include/linux/bpf.h ] && ! grep -q "linux/err.h" include/linux/bpf.h; then
+          fi
+
+          # Fix 1: implicit declaration of function 'ERR_PTR' di include/linux/bpf.h
+          if [ -f include/linux/bpf.h ] && ! grep -q "linux/err.h" include/linux/bpf.h; then
             sed -i '1i #include <linux/err.h>' include/linux/bpf.h
-         fi
-         # Fix error: implicit declaration of function 'ksu_lookup_kernel_symbols'
-         if [ -f KernelSU-Next/kernel/supercall/dispatch.c ]; then
+          fi
+
+          # Fix 2: implicit declaration of function 'ksu_lookup_kernel_symbols' di dispatch.c
+          if [ -f KernelSU-Next/kernel/supercall/dispatch.c ] && ! grep -q "ksu_lookup_kernel_symbols(" KernelSU-Next/kernel/supercall/dispatch.c; then
             sed -i '1i extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);' KernelSU-Next/kernel/supercall/dispatch.c
-         elif [ -f KernelSU/kernel/supercall/dispatch.c ]; then
+          elif [ -f KernelSU/kernel/supercall/dispatch.c ] && ! grep -q "ksu_lookup_kernel_symbols(" KernelSU/kernel/supercall/dispatch.c; then
             sed -i '1i extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);' KernelSU/kernel/supercall/dispatch.c
-         fi
-    - name: Compile
-      run: |        
-         mkdir -p -v out
-         if [ ${{ inputs.kernel-url }} != false ]; then
-            cd kernel-dir
-            COMMAND="make -j$(nproc --all) ${{ inputs.kernel-config }} ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy O=../out all"
-         fi
-         if [ ${{ inputs.kernel-url }} == false ]; then
-            COMMAND="make -j$(nproc --all) ${{ inputs.kernel-config }} ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy O=out all"
-         fi
-         if [ ${{ inputs.aosp-clang }} == false ]; then
-            echo "aosp-clang disable"
-         else
-            export PATH=$HOME/clang/bin:$HOME/gcc-64/bin:$HOME/gcc-32/bin:$PATH
-         fi
-         export KBUILD_BUILD_USER="dark"
-         export KBUILD_BUILD_HOST="side"
-         if [ ${{ inputs.compiler }} == gcc ]; then
-            COMMAND+=" CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
-         elif [ ${{ inputs.compiler }} == clang ] && [ ${{ inputs.aosp-clang }} == false ]; then
-            COMMAND+=" CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CC=clang"
-         elif [ ${{ inputs.compiler }} == clang ] && [ ${{ inputs.aosp-clang }} != false ]; then
-            COMMAND+=" CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- CLANG_TRIPLE=aarch64-linux-gnu- CC=clang"
-         elif [ ${{ inputs.compiler }} == llvm ] && [ ${{ inputs.aosp-clang }} == false ]; then
-            COMMAND+=" CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CC=clang LLVM=1 LLVM_IAS=0 AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf HOSTCC=clang HOSTCXX=clang++ HOSTAR=llvm-ar"
-         elif [ ${{ inputs.compiler }} == llvm ] && [ ${{ inputs.aosp-clang }} != false ]; then
-            COMMAND+=" CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- CLANG_TRIPLE=aarch64-linux-gnu- CC=clang LLVM=1 LLVM_IAS=0 AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf HOSTCC=clang HOSTCXX=clang++ HOSTAR=llvm-ar"
-         fi
-         ${COMMAND}
-    - name: AnyKernel3
-      run: |
-          git clone ${{ inputs.AK3 }} AnyKernel3
-          rm -rf AnyKernel3/.git AnyKernel3/.github AnyKernel3/LICENSE AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
-          if [ -f AnyKernel3/anykernel.sh ]; then
-            sed -i 's/kernel\.string=.*/kernel.string=Denji-/' AnyKernel3/anykernel.sh
           fi
-          if [[ -f out/arch/arm64/boot/Image.gz-dtb ]]; then
-            cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/Image.gz-dtb
-          elif [[ -f out/arch/arm64/boot/Image-dtb ]]; then
-            cp out/arch/arm64/boot/Image-dtb AnyKernel3/Image-dtb
-          elif [[ -f out/arch/arm64/boot/Image.gz ]]; then
-            cp out/arch/arm64/boot/Image.gz AnyKernel3/Image.gz
-          elif [[ -f out/arch/arm64/boot/Image ]]; then
-            cp out/arch/arm64/boot/Image AnyKernel3/Image
+
+          # Set Localversion Name
+          DEFCONFIG_PATH="arch/arm64/configs/${{ inputs.kernel-config }}"
+          if grep -q "CONFIG_LOCALVERSION=" "$DEFCONFIG_PATH"; then
+            sed -i 's|CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION="-${{ inputs.name }}"|g' "$DEFCONFIG_PATH"
+          else
+            echo 'CONFIG_LOCALVERSION="-${{ inputs.name }}"' >> "$DEFCONFIG_PATH"
           fi
-          if [ -f out/arch/arm64/boot/dtbo.img ]; then
-            cp out/arch/arm64/boot/dtbo.img AnyKernel3/dtbo.img
+
+          # Disable LTO if requested
+          if [ "${{ inputs.disable-lto }}" == "true" ]; then
+            sed -i 's/CONFIG_LTO_CLANG=y/# CONFIG_LTO_CLANG is not set/g' "$DEFCONFIG_PATH"
+            sed -i 's/CONFIG_THINLTO=y/# CONFIG_THINLTO is not set/g' "$DEFCONFIG_PATH"
           fi
-    - name: Upload
-      run: |
-          mkdir Upload
-          cp -rf AnyKernel3/* Upload
-    - id: Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: "${{ inputs.name }}"
-        path: Upload/*
-        
-# Enjoy Your Life....
+
+      - name: Compile Kernel (Clang 20 + GNU ld)
+        run: |
+          WORKSPACE=$(pwd)
+          export PATH="$WORKSPACE/toolchain/clang/bin:$WORKSPACE/toolchain/gcc64/bin:$WORKSPACE/toolchain/gcc32/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export KBUILD_BUILD_USER="dark"
+          export KBUILD_BUILD_HOST="side"
+
+          mkdir -p out
+          cd kernel-dir
+
+          make -j$(nproc --all) O=../out ARCH=arm64 ${{ inputs.kernel-config }}
+
+          make -j$(nproc --all) O=../out ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
+            all
+
+      - name: Package AnyKernel3
+        run: |
+          git clone --depth=1 "${{ inputs.AK3 }}" AnyKernel3
+          if [ -f out/arch/arm64/boot/Image.gz-dtb ]; then
+            cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+          elif [ -f out/arch/arm64/boot/Image.gz ]; then
+            cp out/arch/arm64/boot/Image.gz AnyKernel3/
+          elif [ -f out/arch/arm64/boot/Image ]; then
+            cp out/arch/arm64/boot/Image AnyKernel3/
+          else
+            echo "Kernel Image tidak ditemukan!"
+            exit 1
+          fi
+
+          cd AnyKernel3
+          if [ -f anykernel.sh ]; then
+            sed -i "s/kernel.string=.*/kernel.string=${{ inputs.name }} Kernel for Platina/g" anykernel.sh
+          fi
+          ZIP_NAME="${{ inputs.name }}platina-$(date +%Y%m%d-%H%M).zip"
+          zip -r9 "../$ZIP_NAME" * -x .git README.md *placeholder
+          echo "ZIP_NAME=$ZIP_NAME" >> $GITHUB_ENV
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP_NAME }}
+          path: ${{ env.ZIP_NAME }}
