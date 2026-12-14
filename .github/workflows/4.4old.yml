@@ -31,7 +31,6 @@ on:
         description: 'Nonaktifkan LTO (true/false)'
         required: true
         default: 'true'
-
 jobs:
   build-kernel:
     runs-on: ubuntu-latest
@@ -230,7 +229,6 @@ static int can_umount(const struct path *path, int flags)
             sed -i 's/CONFIG_LTO_CLANG=y/# CONFIG_LTO_CLANG is not set/g' "$DEFCONFIG"
             sed -i 's/CONFIG_LTO=y/# CONFIG_LTO is not set/g' "$DEFCONFIG"
           fi
-
       - name: Compile Kernel (Clang 20 + GNU ld)
         run: |
           export PATH="$GITHUB_WORKSPACE/toolchain/clang/bin:$GITHUB_WORKSPACE/toolchain/gcc-64/bin:$GITHUB_WORKSPACE/toolchain/gcc-32/bin:$PATH"
@@ -242,7 +240,6 @@ static int can_umount(const struct path *path, int flags)
           cd kernel-dir
           make -j$(nproc --all) O=../out ARCH=arm64 "${{ inputs.kernel-config }}"
           make -j$(nproc --all) O=../out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- all
-
       - name: Package AnyKernel3
         run: |
           git clone --depth=1 "https://github.com/FirmanBell/AnyKernel3.git" AnyKernel3
@@ -265,7 +262,6 @@ static int can_umount(const struct path *path, int flags)
           ZIP_NAME="${{ inputs.kernel-name }}platina-FirmanBellKSU-$(date +%Y%m%d-%H%M).zip"
           zip -r9 "../$ZIP_NAME" * -x .git README.md *placeholder
           echo "ZIP_NAME=$ZIP_NAME" >> $GITHUB_ENV
-
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
