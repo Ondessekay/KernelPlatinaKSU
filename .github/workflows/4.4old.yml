@@ -212,7 +212,6 @@ static int can_umount(const struct path *path, int flags)
                       f.write(content + backport)
           EOF
           python3 /tmp/patch_ksu.py
-
       - name: Configure Defconfig & Kernel Name
         run: |
           cd kernel-dir
