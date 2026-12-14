@@ -5,7 +5,7 @@ on:
     inputs:
       name:
         description: 'Kernel Name'
-        default: 'Denji-'
+        default: 'LocalEmpty'
         required: true
         type: string
       ubuntu:
@@ -101,121 +101,22 @@ jobs:
             sed -i '1i #include <linux/err.h>' include/linux/bpf.h
           fi
 
-          # Fix 2: Patch lengkap kompatibilitas KernelSU-Next v3.4.2 di kernel 4.4
-          python3 - << 'EOF'
-          import os
+          # Fix 2: implicit declaration of function 'ksu_lookup_kernel_symbols' di dispatch.c
+          if [ -f KernelSU-Next/kernel/supercall/dispatch.c ] && ! grep -q "ksu_lookup_kernel_symbols(" KernelSU-Next/kernel/supercall/dispatch.c; then
+            sed -i '1i extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);' KernelSU-Next/kernel/supercall/dispatch.c
+          elif [ -f KernelSU/kernel/supercall/dispatch.c ] && ! grep -q "ksu_lookup_kernel_symbols(" KernelSU/kernel/supercall/dispatch.c; then
+            sed -i '1i extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);' KernelSU/kernel/supercall/dispatch.c
+          fi
 
-          # 1. Deklarasi ksu_lookup_kernel_symbols di dispatch.c
-          dispatch_path = "drivers/kernelsu/supercall/dispatch.c"
-          if os.path.exists(dispatch_path):
-              with open(dispatch_path, "r") as f:
-                  content = f.read()
-              decl = "extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, unsigned int count);\n"
-              if "extern int ksu_lookup_kernel_symbols" not in content:
-                  with open(dispatch_path, "w") as f:
-                      f.write(decl + content)
-
-          # 2. Ganti symbol_resolver.c dengan implementasi berbasis kallsyms_lookup_name
-          sym_path = "drivers/kernelsu/infra/symbol_resolver.c"
-          if os.path.exists(sym_path):
-              clean_sym_resolver = """#include <linux/kallsyms.h>
-          #include <linux/types.h>
-
-          int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, u32 count)
-          {
-              u32 i;
-              int found = 0;
-
-              if (!names || !addrs)
-                  return 0;
-
-              for (i = 0; i < count; i++) {
-                  addrs[i] = names[i] ? kallsyms_lookup_name(names[i]) : 0;
-                  if (addrs[i])
-                      found++;
-              }
-              return found;
-          }
-          """
-              with open(sym_path, "w") as f:
-                  f.write(clean_sym_resolver)
-
-          # 3. Matikan SYSCALL_TABLE_HOOK di Kconfig
-          kconfig_path = "drivers/kernelsu/Kconfig"
-          if os.path.exists(kconfig_path):
-              with open(kconfig_path, "r") as f:
-                  kc = f.read()
-              kc = kc.replace("default y if !KSU_MANUAL_HOOK", "default n")
-              kc = kc.replace("default y", "default n")
-              with open(kconfig_path, "w") as f:
-                  f.write(kc)
-
-          # 4. Sediakan fungsi kosong (stub) untuk ksu_syscall_table_hook_init & exit
-          st_hook_path = "drivers/kernelsu/hook/syscall_table_hook.c"
-          if os.path.exists(st_hook_path):
-              stub_st = """void ksu_syscall_table_hook_init(void) {}
-          void ksu_syscall_table_hook_exit(void) {}
-          """
-              with open(st_hook_path, "w") as f:
-                  f.write(stub_st)
-
-          # 5. Backport path_umount ke fs/namespace.c untuk kernel 4.4
-          ns_path = "fs/namespace.c"
-          if os.path.exists(ns_path):
-              with open(ns_path, "r") as f:
-                  ns_content = f.read()
-              if "int path_umount(" not in ns_content:
-                  path_umount_code = """
-          static int can_umount(const struct path *path, int flags)
-          {
-          	struct mount *mnt = real_mount(path->mnt);
-
-          	if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
-          		return -EINVAL;
-          	if (!may_mount())
-          		return -EPERM;
-          	if (path->dentry != path->mnt->mnt_root)
-          		return -EINVAL;
-          	if (!check_mnt(mnt))
-          		return -EINVAL;
-          	if (mnt->mnt.mnt_flags & MNT_LOCKED)
-          		return -EINVAL;
-          	if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
-          		return -EPERM;
-          	return 0;
-          }
-
-          int path_umount(struct path *path, int flags)
-          {
-          	struct mount *mnt = real_mount(path->mnt);
-          	int ret;
-
-          	ret = can_umount(path, flags);
-          	if (!ret)
-          		ret = do_umount(mnt, flags);
-
-          	dput(path->dentry);
-          	mntput_no_expire(mnt);
-          	return ret;
-          }
-          """
-                  with open(ns_path, "w") as f:
-                      f.write(ns_content + "\n" + path_umount_code)
-          EOF
-
-          # Konfigurasi defconfig: aktifkan KSU_MANUAL_HOOK, matikan SYSCALL_TABLE_HOOK & LTO
+          # Set Localversion Name
           DEFCONFIG_PATH="arch/arm64/configs/${{ inputs.kernel-config }}"
-          echo "CONFIG_KSU=y" >> "$DEFCONFIG_PATH"
-          echo "CONFIG_KSU_MANUAL_HOOK=y" >> "$DEFCONFIG_PATH"
-          echo "# CONFIG_KSU_SYSCALL_TABLE_HOOK is not set" >> "$DEFCONFIG_PATH"
-          echo "# CONFIG_KSU_KPROBES_HOOK is not set" >> "$DEFCONFIG_PATH"
-
           if grep -q "CONFIG_LOCALVERSION=" "$DEFCONFIG_PATH"; then
             sed -i 's|CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION="-${{ inputs.name }}"|g' "$DEFCONFIG_PATH"
           else
             echo 'CONFIG_LOCALVERSION="-${{ inputs.name }}"' >> "$DEFCONFIG_PATH"
           fi
 
+          # Disable LTO if requested
           if [ "${{ inputs.disable-lto }}" == "true" ]; then
             sed -i 's/CONFIG_LTO_CLANG=y/# CONFIG_LTO_CLANG is not set/g' "$DEFCONFIG_PATH"
             sed -i 's/CONFIG_THINLTO=y/# CONFIG_THINLTO is not set/g' "$DEFCONFIG_PATH"
