@@ -31,6 +31,7 @@ on:
         description: 'Nonaktifkan LTO (true/false)'
         required: true
         default: 'true'
+
 jobs:
   build-kernel:
     runs-on: ubuntu-latest
@@ -78,139 +79,13 @@ jobs:
             curl -LSs "https://raw.githubusercontent.com/FirmanBell/KernelSU/refs/heads/main/kernel/setup.sh" | bash -s main
           fi
 
-          # Fix error: implicit declaration of function 'ERR_PTR' di bpf.h
           if [ -f include/linux/bpf.h ] && ! grep -q "linux/err.h" include/linux/bpf.h; then
             sed -i '1i #include <linux/err.h>' include/linux/bpf.h
           fi
 
-          # Patch kompatibilitas FirmanBell/KernelSU latest untuk kernel 4.4
-          cat << 'EOF' > /tmp/patch_ksu.py
-          import os
-
-          disp_path = "drivers/kernelsu/supercall/dispatch.c"
-          if os.path.exists(disp_path):
-              with open(disp_path, "r") as f:
-                  c = f.read()
-              decl = "extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);
-"
-              if "ksu_lookup_kernel_symbols(" not in c.splitlines()[0]:
-                  with open(disp_path, "w") as f:
-                      f.write(decl + c)
-
-          sym_path = "drivers/kernelsu/infra/symbol_resolver.c"
-          if os.path.exists(sym_path):
-              sym_code = (
-                  "#include <linux/kallsyms.h>
-"
-                  "#include <linux/string.h>
-
-"
-                  "int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count)
-"
-                  "{
-"
-                  "    int i;
-"
-                  "    for (i = 0; i < count; i++) {
-"
-                  "        if (names[i])
-"
-                  "            addrs[i] = kallsyms_lookup_name(names[i]);
-"
-                  "        else
-"
-                  "            addrs[i] = 0;
-"
-                  "    }
-"
-                  "    return 0;
-"
-                  "}
-"
-              )
-              with open(sym_path, "w") as f:
-                  f.write(sym_code)
-
-          sys_path = "drivers/kernelsu/hook/syscall_table_hook.c"
-          if os.path.exists(sys_path):
-              sys_code = (
-                  "void ksu_syscall_table_hook_init(void) {}
-"
-                  "void ksu_syscall_table_hook_exit(void) {}
-"
-              )
-              with open(sys_path, "w") as f:
-                  f.write(sys_code)
-
-          ns_path = "fs/namespace.c"
-          if os.path.exists(ns_path):
-              with open(ns_path, "r") as f:
-                  content = f.read()
-              if "int path_umount(" not in content:
-                  backport = (
-                      "
-static int can_umount(const struct path *path, int flags)
-"
-                      "{
-"
-                      "    struct mount *mnt = real_mount(path->mnt);
-"
-                      "    if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
-"
-                      "        return -EINVAL;
-"
-                      "    if (!may_mount())
-"
-                      "        return -EPERM;
-"
-                      "    if (path->dentry != path->mnt->mnt_root)
-"
-                      "        return -EINVAL;
-"
-                      "    if (!check_mnt(mnt))
-"
-                      "        return -EINVAL;
-"
-                      "    if (mnt->mnt.mnt_flags & MNT_LOCKED)
-"
-                      "        return -EINVAL;
-"
-                      "    if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
-"
-                      "        return -EPERM;
-"
-                      "    return 0;
-"
-                      "}
-
-"
-                      "int path_umount(struct path *path, int flags)
-"
-                      "{
-"
-                      "    struct mount *mnt = real_mount(path->mnt);
-"
-                      "    int ret;
-"
-                      "    ret = can_umount(path, flags);
-"
-                      "    if (!ret)
-"
-                      "        ret = do_umount(mnt, flags);
-"
-                      "    dput(path->dentry);
-"
-                      "    mntput_no_expire(mnt);
-"
-                      "    return ret;
-"
-                      "}
-"
-                  )
-                  with open(ns_path, "w") as f:
-                      f.write(content + backport)
-          EOF
+          echo "aW1wb3J0IG9zCgpkaXNwX3BhdGggPSAiZHJpdmVycy9rZXJuZWxzdS9zdXBlcmNhbGwvZGlzcGF0Y2guYyIKaWYgb3MucGF0aC5leGlzdHMoZGlzcF9wYXRoKToKICAgIHdpdGggb3BlbihkaXNwX3BhdGgsICJyIikgYXMgZjoKICAgICAgICBjID0gZi5yZWFkKCkKICAgIGRlY2wgPSAiZXh0ZXJuIGludCBrc3VfbG9va3VwX2tlcm5lbF9zeW1ib2xzKGNvbnN0IGNoYXIgKmNvbnN0ICpuYW1lcywgdW5zaWduZWQgbG9uZyAqYWRkcnMsIGludCBjb3VudCk7XG4iCiAgICBpZiBub3QgYy5zdGFydHN3aXRoKCJleHRlcm4gaW50IGtzdV9sb29rdXBfa2VybmVsX3N5bWJvbHMoIik6CiAgICAgICAgd2l0aCBvcGVuKGRpc3BfcGF0aCwgInciKSBhcyBmOgogICAgICAgICAgICBmLndyaXRlKGRlY2wgKyBjKQoKc3ltX3BhdGggPSAiZHJpdmVycy9rZXJuZWxzdS9pbmZyYS9zeW1ib2xfcmVzb2x2ZXIuYyIKaWYgb3MucGF0aC5leGlzdHMoc3ltX3BhdGgpOgogICAgc3ltX2NvZGUgPSAoCiAgICAgICAgIiNpbmNsdWRlIDxsaW51eC9rYWxsc3ltcy5oPlxuIgogICAgICAgICIjaW5jbHVkZSA8bGludXgvc3RyaW5nLmg+XG5cbiIKICAgICAgICAiaW50IGtzdV9sb29rdXBfa2VybmVsX3N5bWJvbHMoY29uc3QgY2hhciAqY29uc3QgKm5hbWVzLCB1bnNpZ25lZCBsb25nICphZGRycywgaW50IGNvdW50KVxuIgogICAgICAgICJ7XG4iCiAgICAgICAgIiAgICBpbnQgaTtcbiIKICAgICAgICAiICAgIGZvciAoaSA9IDA7IGkgPCBjb3VudDsgaSsrKSB7XG4iCiAgICAgICAgIiAgICAgICAgaWYgKG5hbWVzW2ldKVxuIgogICAgICAgICIgICAgICAgICAgICBhZGRyc1tpXSA9IGthbGxzeW1zX2xvb2t1cF9uYW1lKG5hbWVzW2ldKTtcbiIKICAgICAgICAiICAgICAgICBlbHNlXG4iCiAgICAgICAgIiAgICAgICAgICAgIGFkZHJzW2ldID0gMDtcbiIKICAgICAgICAiICAgIH1cbiIKICAgICAgICAiICAgIHJldHVybiAwO1xuIgogICAgICAgICJ9XG4iCiAgICApCiAgICB3aXRoIG9wZW4oc3ltX3BhdGgsICJ3IikgYXMgZjoKICAgICAgICBmLndyaXRlKHN5bV9jb2RlKQoKc3lzX3BhdGggPSAiZHJpdmVycy9rZXJuZWxzdS9ob29rL3N5c2NhbGxfdGFibGVfaG9vay5jIgppZiBvcy5wYXRoLmV4aXN0cyhzeXNfcGF0aCk6CiAgICBzeXNfY29kZSA9ICgKICAgICAgICAidm9pZCBrc3Vfc3lzY2FsbF90YWJsZV9ob29rX2luaXQodm9pZCkge31cbiIKICAgICAgICAidm9pZCBrc3Vfc3lzY2FsbF90YWJsZV9ob29rX2V4aXQodm9pZCkge31cbiIKICAgICkKICAgIHdpdGggb3BlbihzeXNfcGF0aCwgInciKSBhcyBmOgogICAgICAgIGYud3JpdGUoc3lzX2NvZGUpCgpuc19wYXRoID0gImZzL25hbWVzcGFjZS5jIgppZiBvcy5wYXRoLmV4aXN0cyhuc19wYXRoKToKICAgIHdpdGggb3Blbihuc19wYXRoLCAiciIpIGFzIGY6CiAgICAgICAgY29udGVudCA9IGYucmVhZCgpCiAgICBpZiAiaW50IHBhdGhfdW1vdW50KCIgbm90IGluIGNvbnRlbnQ6CiAgICAgICAgYmFja3BvcnQgPSAoCiAgICAgICAgICAgICJcbnN0YXRpYyBpbnQgY2FuX3Vtb3VudChjb25zdCBzdHJ1Y3QgcGF0aCAqcGF0aCwgaW50IGZsYWdzKVxuIgogICAgICAgICAgICAie1xuIgogICAgICAgICAgICAiICAgIHN0cnVjdCBtb3VudCAqbW50ID0gcmVhbF9tb3VudChwYXRoLT5tbnQpO1xuIgogICAgICAgICAgICAiICAgIGlmIChmbGFncyAmIH4oTU5UX0ZPUkNFIHwgTU5UX0RFVEFDSCB8IE1OVF9FWFBJUkUgfCBVTU9VTlRfTk9GT0xMT1cpKVxuIgogICAgICAgICAgICAiICAgICAgICByZXR1cm4gLUVJTlZBTDtcbiIKICAgICAgICAgICAgIiAgICBpZiAoIW1heV9tb3VudCgpKVxuIgogICAgICAgICAgICAiICAgICAgICByZXR1cm4gLUVQRVJNO1xuIgogICAgICAgICAgICAiICAgIGlmIChwYXRoLT5kZW50cnkgIT0gcGF0aC0+bW50LT5tbnRfcm9vdClcbiIKICAgICAgICAgICAgIiAgICAgICAgcmV0dXJuIC1FSU5WQUw7XG4iCiAgICAgICAgICAgICIgICAgaWYgKCFjaGVja19tbnQobW50KSlcbiIKICAgICAgICAgICAgIiAgICAgICAgcmV0dXJuIC1FSU5WQUw7XG4iCiAgICAgICAgICAgICIgICAgaWYgKG1udC0+bW50Lm1udF9mbGFncyAmIE1OVF9MT0NLRUQpXG4iCiAgICAgICAgICAgICIgICAgICAgIHJldHVybiAtRUlOVkFMO1xuIgogICAgICAgICAgICAiICAgIGlmIChmbGFncyAmIE1OVF9GT1JDRSAmJiAhY2FwYWJsZShDQVBfU1lTX0FETUlOKSlcbiIKICAgICAgICAgICAgIiAgICAgICAgcmV0dXJuIC1FUEVSTTtcbiIKICAgICAgICAgICAgIiAgICByZXR1cm4gMDtcbiIKICAgICAgICAgICAgIn1cblxuIgogICAgICAgICAgICAiaW50IHBhdGhfdW1vdW50KHN0cnVjdCBwYXRoICpwYXRoLCBpbnQgZmxhZ3MpXG4iCiAgICAgICAgICAgICJ7XG4iCiAgICAgICAgICAgICIgICAgc3RydWN0IG1vdW50ICptbnQgPSByZWFsX21vdW50KHBhdGgtPm1udCk7XG4iCiAgICAgICAgICAgICIgICAgaW50IHJldDtcbiIKICAgICAgICAgICAgIiAgICByZXQgPSBjYW5fdW1vdW50KHBhdGgsIGZsYWdzKTtcbiIKICAgICAgICAgICAgIiAgICBpZiAoIXJldClcbiIKICAgICAgICAgICAgIiAgICAgICAgcmV0ID0gZG9fdW1vdW50KG1udCwgZmxhZ3MpO1xuIgogICAgICAgICAgICAiICAgIGRwdXQocGF0aC0+ZGVudHJ5KTtcbiIKICAgICAgICAgICAgIiAgICBtbnRwdXRfbm9fZXhwaXJlKG1udCk7XG4iCiAgICAgICAgICAgICIgICAgcmV0dXJuIHJldDtcbiIKICAgICAgICAgICAgIn1cbiIKICAgICAgICApCiAgICAgICAgd2l0aCBvcGVuKG5zX3BhdGgsICJ3IikgYXMgZjoKICAgICAgICAgICAgZi53cml0ZShjb250ZW50ICsgYmFja3BvcnQpCg==" | base64 -d > /tmp/patch_ksu.py
           python3 /tmp/patch_ksu.py
+
       - name: Configure Defconfig & Kernel Name
         run: |
           cd kernel-dir
@@ -229,6 +104,7 @@ static int can_umount(const struct path *path, int flags)
             sed -i 's/CONFIG_LTO_CLANG=y/# CONFIG_LTO_CLANG is not set/g' "$DEFCONFIG"
             sed -i 's/CONFIG_LTO=y/# CONFIG_LTO is not set/g' "$DEFCONFIG"
           fi
+
       - name: Compile Kernel (Clang 20 + GNU ld)
         run: |
           export PATH="$GITHUB_WORKSPACE/toolchain/clang/bin:$GITHUB_WORKSPACE/toolchain/gcc-64/bin:$GITHUB_WORKSPACE/toolchain/gcc-32/bin:$PATH"
@@ -240,6 +116,7 @@ static int can_umount(const struct path *path, int flags)
           cd kernel-dir
           make -j$(nproc --all) O=../out ARCH=arm64 "${{ inputs.kernel-config }}"
           make -j$(nproc --all) O=../out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- all
+
       - name: Package AnyKernel3
         run: |
           git clone --depth=1 "https://github.com/FirmanBell/AnyKernel3.git" AnyKernel3
@@ -262,6 +139,7 @@ static int can_umount(const struct path *path, int flags)
           ZIP_NAME="${{ inputs.kernel-name }}platina-FirmanBellKSU-$(date +%Y%m%d-%H%M).zip"
           zip -r9 "../$ZIP_NAME" * -x .git README.md *placeholder
           echo "ZIP_NAME=$ZIP_NAME" >> $GITHUB_ENV
+
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
