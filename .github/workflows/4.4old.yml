@@ -1,151 +1,252 @@
-name: Build Kernel Platina 4.4 (Clang 20 + GNU ld)
+name: Build Kernel Platina 4.4 (FirmanBell KernelSU Latest)
 
 on:
   workflow_dispatch:
     inputs:
-      name:
-        description: 'Kernel Name'
-        default: 'LocalEmpty'
-        required: true
-        type: string
-      ubuntu:
-        description: 'Ubuntu Runner'
-        default: 'ubuntu-24.04'
-        required: true
-        type: string
-      aosp-clang:
-        description: 'AOSP Clang Version (12, 13, 20)'
-        default: '20'
-        required: true
-        type: string
       kernel-url:
-        description: 'Kernel URL'
+        description: 'Repository URL kernel'
+        required: true
         default: 'https://github.com/FirmanBell/kernel_xiaomi_platina.git'
-        required: true
-        type: string
       kernel-branch:
-        description: 'Kernel Branch'
+        description: 'Branch kernel'
+        required: true
         default: '10-ksu'
-        required: true
-        type: string
       kernel-config:
-        description: 'Kernel Defconfig'
+        description: 'Defconfig file'
+        required: true
         default: 'platina_defconfig'
+      kernel-name:
+        description: 'Nama custom kernel (LOCALVERSION)'
         required: true
-        type: string
+        default: 'LocalEmpty'
+      aosp-clang:
+        description: 'Versi AOSP Clang'
+        required: true
+        default: '20'
       kernelsu:
-        description: 'KernelSU (legacy | ksu | false)'
-        default: 'legacy'
+        description: 'Opsi KernelSU (ksu / false)'
         required: true
-        type: string
+        default: 'ksu'
       disable-lto:
-        description: 'Disable LTO'
+        description: 'Nonaktifkan LTO (true/false)'
+        required: true
         default: 'true'
-        required: true
-        type: string
-      AK3:
-        description: 'AnyKernel3 URL'
-        default: 'https://github.com/FirmanBell/AnyKernel3.git'
-        required: true
-        type: string
 
 jobs:
   build-kernel:
-    runs-on: ${{ inputs.ubuntu }}
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkin
-        run: |
-          echo "Name: ${{ inputs.name }}"
-          echo "Kernel: ${{ inputs.kernel-url }} (${{ inputs.kernel-branch }})"
-          echo "Clang: ${{ inputs.aosp-clang }} | KernelSU: ${{ inputs.kernelsu }}"
+      - name: Maximize Build Space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 512
+          temp-reserve-mb: 512
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
 
       - name: Install Dependencies
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev lzop python3 wget zip aria2 cpio device-tree-compiler
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils lzop python3 wget zip unzip aria2
 
-      - name: Setup Toolchain (AOSP Clang + GNU GCC)
+      - name: Clone Kernel Source
         run: |
-          mkdir -p toolchain/clang toolchain/gcc64 toolchain/gcc32
+          git clone --depth=1 -b "${{ inputs.kernel-branch }}" "${{ inputs.kernel-url }}" kernel-dir
+
+      - name: Setup Toolchains (Clang 20 + GCC 4.9)
+        run: |
+          mkdir -p toolchain/clang toolchain/gcc-64 toolchain/gcc-32
           if [ "${{ inputs.aosp-clang }}" == "20" ]; then
             aria2c -x 16 -s 16 -o aosp-clang.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r547379.tar.gz"
           elif [ "${{ inputs.aosp-clang }}" == "13" ]; then
             aria2c -x 16 -s 16 -o aosp-clang.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/llvm-r450784d/clang-r450784d.tar.gz"
-          elif [ "${{ inputs.aosp-clang }}" == "12" ]; then
+          else
             aria2c -x 16 -s 16 -o aosp-clang.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/llvm-r416183/clang-r416183.tar.gz"
           fi
           tar -xzf aosp-clang.tar.gz -C toolchain/clang
           rm -f aosp-clang.tar.gz
 
-          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git -b lineage-19.1 toolchain/gcc64
-          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git -b lineage-19.1 toolchain/gcc32
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9 toolchain/gcc-64
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9 toolchain/gcc-32
 
-      - name: Clone Kernel Source
-        run: |
-          git clone --depth=1 "${{ inputs.kernel-url }}" -b "${{ inputs.kernel-branch }}" kernel-dir
-
-      - name: Setup KernelSU & Compatibility Patches
+      - name: Setup KernelSU (FirmanBell/KernelSU Latest)
         run: |
           cd kernel-dir
-          rm -rf KernelSU KernelSU-Next drivers/kernelsu
+          rm -rf KernelSU drivers/kernelsu
           if [ "${{ inputs.kernelsu }}" == "ksu" ]; then
-            curl -LSs "https://raw.githubusercontent.com/FirmanBell/KernelSU/main/kernel/setup.sh" | bash -s main
-          elif [ "${{ inputs.kernelsu }}" == "legacy" ]; then
-            curl -LSs "https://raw.githubusercontent.com/ThRE-Team/KernelSU-Next/main/kernel/setup.sh" | bash -s v3.4.2
-          elif [ "${{ inputs.kernelsu }}" != "false" ]; then
-            ${{ inputs.kernelsu }}
+            curl -LSs "https://raw.githubusercontent.com/FirmanBell/KernelSU/refs/heads/main/kernel/setup.sh" | bash -s main
           fi
 
-          # Fix 1: implicit declaration of function 'ERR_PTR' di include/linux/bpf.h
+          # Fix error: implicit declaration of function 'ERR_PTR' di bpf.h
           if [ -f include/linux/bpf.h ] && ! grep -q "linux/err.h" include/linux/bpf.h; then
             sed -i '1i #include <linux/err.h>' include/linux/bpf.h
           fi
 
-          # Fix 2: implicit declaration of function 'ksu_lookup_kernel_symbols' di dispatch.c
-          if [ -f KernelSU-Next/kernel/supercall/dispatch.c ] && ! grep -q "ksu_lookup_kernel_symbols(" KernelSU-Next/kernel/supercall/dispatch.c; then
-            sed -i '1i extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);' KernelSU-Next/kernel/supercall/dispatch.c
-          elif [ -f KernelSU/kernel/supercall/dispatch.c ] && ! grep -q "ksu_lookup_kernel_symbols(" KernelSU/kernel/supercall/dispatch.c; then
-            sed -i '1i extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);' KernelSU/kernel/supercall/dispatch.c
+          # Patch kompatibilitas FirmanBell/KernelSU latest untuk kernel 4.4
+          cat << 'EOF' > /tmp/patch_ksu.py
+          import os
+
+          disp_path = "drivers/kernelsu/supercall/dispatch.c"
+          if os.path.exists(disp_path):
+              with open(disp_path, "r") as f:
+                  c = f.read()
+              decl = "extern int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count);
+"
+              if "ksu_lookup_kernel_symbols(" not in c.splitlines()[0]:
+                  with open(disp_path, "w") as f:
+                      f.write(decl + c)
+
+          sym_path = "drivers/kernelsu/infra/symbol_resolver.c"
+          if os.path.exists(sym_path):
+              sym_code = (
+                  "#include <linux/kallsyms.h>
+"
+                  "#include <linux/string.h>
+
+"
+                  "int ksu_lookup_kernel_symbols(const char *const *names, unsigned long *addrs, int count)
+"
+                  "{
+"
+                  "    int i;
+"
+                  "    for (i = 0; i < count; i++) {
+"
+                  "        if (names[i])
+"
+                  "            addrs[i] = kallsyms_lookup_name(names[i]);
+"
+                  "        else
+"
+                  "            addrs[i] = 0;
+"
+                  "    }
+"
+                  "    return 0;
+"
+                  "}
+"
+              )
+              with open(sym_path, "w") as f:
+                  f.write(sym_code)
+
+          sys_path = "drivers/kernelsu/hook/syscall_table_hook.c"
+          if os.path.exists(sys_path):
+              sys_code = (
+                  "void ksu_syscall_table_hook_init(void) {}
+"
+                  "void ksu_syscall_table_hook_exit(void) {}
+"
+              )
+              with open(sys_path, "w") as f:
+                  f.write(sys_code)
+
+          ns_path = "fs/namespace.c"
+          if os.path.exists(ns_path):
+              with open(ns_path, "r") as f:
+                  content = f.read()
+              if "int path_umount(" not in content:
+                  backport = (
+                      "
+static int can_umount(const struct path *path, int flags)
+"
+                      "{
+"
+                      "    struct mount *mnt = real_mount(path->mnt);
+"
+                      "    if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
+"
+                      "        return -EINVAL;
+"
+                      "    if (!may_mount())
+"
+                      "        return -EPERM;
+"
+                      "    if (path->dentry != path->mnt->mnt_root)
+"
+                      "        return -EINVAL;
+"
+                      "    if (!check_mnt(mnt))
+"
+                      "        return -EINVAL;
+"
+                      "    if (mnt->mnt.mnt_flags & MNT_LOCKED)
+"
+                      "        return -EINVAL;
+"
+                      "    if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
+"
+                      "        return -EPERM;
+"
+                      "    return 0;
+"
+                      "}
+
+"
+                      "int path_umount(struct path *path, int flags)
+"
+                      "{
+"
+                      "    struct mount *mnt = real_mount(path->mnt);
+"
+                      "    int ret;
+"
+                      "    ret = can_umount(path, flags);
+"
+                      "    if (!ret)
+"
+                      "        ret = do_umount(mnt, flags);
+"
+                      "    dput(path->dentry);
+"
+                      "    mntput_no_expire(mnt);
+"
+                      "    return ret;
+"
+                      "}
+"
+                  )
+                  with open(ns_path, "w") as f:
+                      f.write(content + backport)
+          EOF
+          python3 /tmp/patch_ksu.py
+
+      - name: Configure Defconfig & Kernel Name
+        run: |
+          cd kernel-dir
+          DEFCONFIG="arch/arm64/configs/${{ inputs.kernel-config }}"
+          sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-${{ inputs.kernel-name }}"/' "$DEFCONFIG" || echo 'CONFIG_LOCALVERSION="-${{ inputs.kernel-name }}"' >> "$DEFCONFIG"
+
+          if [ "${{ inputs.kernelsu }}" == "ksu" ]; then
+            echo "CONFIG_KSU=y" >> "$DEFCONFIG"
+            echo "CONFIG_KSU_MANUAL_HOOK=y" >> "$DEFCONFIG"
+            echo "# CONFIG_KSU_WITH_KPROBES is not set" >> "$DEFCONFIG"
+            echo "# CONFIG_KSU_KPROBES_HOOK is not set" >> "$DEFCONFIG"
+            echo "# CONFIG_KSU_SYSCALL_TABLE_HOOK is not set" >> "$DEFCONFIG"
           fi
 
-          # Set Localversion Name
-          DEFCONFIG_PATH="arch/arm64/configs/${{ inputs.kernel-config }}"
-          if grep -q "CONFIG_LOCALVERSION=" "$DEFCONFIG_PATH"; then
-            sed -i 's|CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION="-${{ inputs.name }}"|g' "$DEFCONFIG_PATH"
-          else
-            echo 'CONFIG_LOCALVERSION="-${{ inputs.name }}"' >> "$DEFCONFIG_PATH"
-          fi
-
-          # Disable LTO if requested
           if [ "${{ inputs.disable-lto }}" == "true" ]; then
-            sed -i 's/CONFIG_LTO_CLANG=y/# CONFIG_LTO_CLANG is not set/g' "$DEFCONFIG_PATH"
-            sed -i 's/CONFIG_THINLTO=y/# CONFIG_THINLTO is not set/g' "$DEFCONFIG_PATH"
+            sed -i 's/CONFIG_LTO_CLANG=y/# CONFIG_LTO_CLANG is not set/g' "$DEFCONFIG"
+            sed -i 's/CONFIG_LTO=y/# CONFIG_LTO is not set/g' "$DEFCONFIG"
           fi
 
       - name: Compile Kernel (Clang 20 + GNU ld)
         run: |
-          WORKSPACE=$(pwd)
-          export PATH="$WORKSPACE/toolchain/clang/bin:$WORKSPACE/toolchain/gcc64/bin:$WORKSPACE/toolchain/gcc32/bin:$PATH"
+          export PATH="$GITHUB_WORKSPACE/toolchain/clang/bin:$GITHUB_WORKSPACE/toolchain/gcc-64/bin:$GITHUB_WORKSPACE/toolchain/gcc-32/bin:$PATH"
           export ARCH=arm64
           export SUBARCH=arm64
           export KBUILD_BUILD_USER="dark"
           export KBUILD_BUILD_HOST="side"
 
-          mkdir -p out
           cd kernel-dir
-
-          make -j$(nproc --all) O=../out ARCH=arm64 ${{ inputs.kernel-config }}
-
-          make -j$(nproc --all) O=../out ARCH=arm64 \
-            CC=clang \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-android- \
-            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
-            all
+          make -j$(nproc --all) O=../out ARCH=arm64 "${{ inputs.kernel-config }}"
+          make -j$(nproc --all) O=../out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- all
 
       - name: Package AnyKernel3
         run: |
-          git clone --depth=1 "${{ inputs.AK3 }}" AnyKernel3
+          git clone --depth=1 "https://github.com/FirmanBell/AnyKernel3.git" AnyKernel3
           if [ -f out/arch/arm64/boot/Image.gz-dtb ]; then
             cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
           elif [ -f out/arch/arm64/boot/Image.gz ]; then
@@ -159,9 +260,10 @@ jobs:
 
           cd AnyKernel3
           if [ -f anykernel.sh ]; then
-            sed -i "s/kernel.string=.*/kernel.string=${{ inputs.name }} Kernel for Platina/g" anykernel.sh
+            sed -i "s/kernel.string=.*/kernel.string=${{ inputs.kernel-name }} - Kernel for Platina/" anykernel.sh
           fi
-          ZIP_NAME="${{ inputs.name }}platina-$(date +%Y%m%d-%H%M).zip"
+
+          ZIP_NAME="${{ inputs.kernel-name }}platina-FirmanBellKSU-$(date +%Y%m%d-%H%M).zip"
           zip -r9 "../$ZIP_NAME" * -x .git README.md *placeholder
           echo "ZIP_NAME=$ZIP_NAME" >> $GITHUB_ENV
 
